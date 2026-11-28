@@ -27,6 +27,22 @@ On your phone, open https://github.com/joeywbarker/picoflasher/releases/latest a
 3. Pick your board (the app auto-detects it when it can), **Choose .uf2 file**, then **Flash firmware**.
    The app checks which board the file was built for and asks before flashing a mismatched or unknown file. The Pico reboots into the new firmware when done.
 
+## Code editor (</> Code)
+
+Two modes:
+
+- **Arduino → UF2 (cloud compile).** Write or paste an Arduino sketch, tap **Compile & flash**. The app saves it to
+  your GitHub repo, the `Compile firmware` workflow (`.github/workflows/compile.yml`) builds it with
+  [arduino-pico](https://github.com/earlephilhower/arduino-pico) for the board you picked (about a minute), and the app
+  downloads the UF2 and flashes it, switching the board to BOOTSEL first when it can.
+  Add `// libraries: Adafruit NeoPixel, ...` at the top of a sketch to install libraries.
+  Needs a fine-grained GitHub token with **Contents** and **Actions** read/write on the repo (⚙ in the editor).
+  Any repo works: copy `compile.yml` into it and set the repo in ⚙.
+- **MicroPython live.** For boards running MicroPython: **Run** sends the code over USB and shows its output,
+  **Save to board** stores it as `main.py` so it runs at power-up, and **Send** types a line into the running program.
+
+**GitHub** in the editor opens or saves `.py`/`.ino` files in the repo, so the same code can be edited on the phone and on a computer.
+
 ## Build
 
 - Android Studio: open this folder and Run.

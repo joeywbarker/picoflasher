@@ -56,6 +56,7 @@ class MainActivity : Activity() {
     private var firmware: Uf2File? = null
     private var firmwareName: String? = null
     private var busy = false
+    private var autoFlash = false
     private var pendingAction: ((UsbDevice) -> Unit)? = null
     private val askedPermissionFor = mutableSetOf<String>()
 
@@ -103,6 +104,10 @@ class MainActivity : Activity() {
         setupBoardPicker()
         findViewById<Button>(R.id.scanButton).setOnClickListener { refreshDevice(verbose = true) }
         chooseButton.setOnClickListener { pickFile() }
+        findViewById<Button>(R.id.codeButton).setOnClickListener {
+            startActivityForResult(Intent(this, EditorActivity::class.java)
+                .putExtra(EditorActivity.EXTRA_BOARD, selectedBoard?.id), REQUEST_EDITOR)
+        }
         rebootButton.setOnClickListener { current?.let { withPermission(it.device, ::rebootToBootsel) } }
         flashButton.setOnClickListener { confirmAndFlash() }
         findViewById<TextView>(R.id.logToggle).setOnClickListener {
@@ -185,6 +190,11 @@ class MainActivity : Activity() {
             if (previous?.device?.deviceName != info.device.deviceName) identify(info)
         }
         showDetection()
+        if (autoFlash && !busy && firmware != null && info != null && (info.inBootsel || info.hasDrive)) {
+            autoFlash = false
+            log("Board is in BOOTSEL. Flashing the compiled firmware…")
+            confirmAndFlash()
+        }
         if (verbose) {
             val list = usbManager.deviceList.values
             log(if (list.isEmpty()) "No USB devices seen. Check the OTG adapter (some phones need OTG turned on in Settings)."
@@ -314,9 +324,24 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_PICK_FILE && resultCode == RESULT_OK) data?.data?.let { loadFirmware(it) }
+        if (requestCode == REQUEST_EDITOR && resultCode == RESULT_OK) data?.data?.let {
+            loadFirmware(it, autoFlash = data.getBooleanExtra(EditorActivity.EXTRA_AUTOFLASH, false))
+        }
     }
 
-    private fun loadFirmware(uri: Uri) {
+    /** After compiling: get the board into BOOTSEL if needed, then flash without more taps. */
+    private fun startAutoFlash() {
+        val d = current
+        when {
+            d == null -> log("Compiled. Connect the board and it will flash automatically.")
+            d.inBootsel || d.hasDrive -> { autoFlash = false; confirmAndFlash() }
+            d.canRebootToBootsel -> { log("Compiled. Switching the board to BOOTSEL…"); withPermission(d.device, ::rebootToBootsel) }
+            else -> log("Compiled. Hold ${selectedBoard?.bootButton ?: "BOOT"} and replug the board; it will flash automatically.")
+        }
+    }
+
+    private fun loadFirmware(uri: Uri, autoFlash: Boolean = false) {
+        this.autoFlash = autoFlash
         val name = displayName(uri)
         worker.execute {
             try {
@@ -336,6 +361,7 @@ class MainActivity : Activity() {
                     }
                     log("Loaded $name (${info?.summary() ?: "no embedded details"}).")
                     updateCheck()
+                    if (this.autoFlash) startAutoFlash()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -415,6 +441,7 @@ class MainActivity : Activity() {
     companion object {
         private const val ACTION_USB_PERMISSION = "com.picoflasher.app.USB_PERMISSION"
         private const val REQUEST_PICK_FILE = 1
+        private const val REQUEST_EDITOR = 2
         private const val PREF_BOARD = "board"
     }
 }

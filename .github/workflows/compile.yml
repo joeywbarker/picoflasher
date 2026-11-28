@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       project:
-        description: Folder under firmware/ (must contain <project>.ino)
+        description: Sketch folder, either a name under firmware/ or a path from the repo root (holds <name>.ino)
         default: blink
       board:
         description: arduino-pico board id (e.g. rpipico, rpipico2, seeed_xiao_rp2040)
@@ -42,9 +42,17 @@ jobs:
           arduino-cli core update-index --additional-urls "$CORE_URL"
           arduino-cli core install rp2040:rp2040 --additional-urls "$CORE_URL"
 
-      - name: Install libraries (firmware/<project>/libraries.txt, one per line)
+      - name: Find the sketch folder
         run: |
-          f="firmware/${{ inputs.project }}/libraries.txt"
+          p="${{ inputs.project }}"
+          if [ -d "firmware/$p" ]; then d="firmware/$p"; else d="$p"; fi
+          [ -d "$d" ] || { echo "No sketch folder $d" | tee build.log; exit 1; }
+          echo "SKETCH_DIR=$d" >> "$GITHUB_ENV"
+          echo "SKETCH_NAME=$(basename "$d")" >> "$GITHUB_ENV"
+
+      - name: Install libraries (<sketch folder>/libraries.txt, one per line)
+        run: |
+          f="$SKETCH_DIR/libraries.txt"
           if [ -f "$f" ]; then
             grep -v '^\s*#' "$f" | sed '/^\s*$/d' | while read -r lib; do arduino-cli lib install "$lib"; done
           fi
@@ -54,7 +62,7 @@ jobs:
         run: |
           set -o pipefail
           arduino-cli compile --fqbn "rp2040:rp2040:${{ inputs.board }}" --output-dir out \
-            "firmware/${{ inputs.project }}" 2>&1 | tee build.log
+            "$SKETCH_DIR" 2>&1 | tee build.log
           cp out/*.uf2 firmware.uf2
 
       - name: Publish result
@@ -66,7 +74,7 @@ jobs:
           [ -f build.log ] || echo "The build stopped before compiling. Open the Actions run for details." > build.log
           files="build.log"
           [ -f firmware.uf2 ] && files="firmware.uf2 build.log"
-          gh release create "$TAG" $files --prerelease --title "${{ inputs.project }} for ${{ inputs.board }}" \
+          gh release create "$TAG" $files --prerelease --title "${SKETCH_NAME:-${{ inputs.project }}} for ${{ inputs.board }}" \
             --notes "Compiled by run ${{ github.run_id }}. Status: ${{ steps.compile.outcome }}"
           # Keep only the 10 newest firmware builds.
           gh release list --limit 100 --json tagName,createdAt -q '.[] | select(.tagName | startswith("fw-")) | .tagName' \

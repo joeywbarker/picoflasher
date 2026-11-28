@@ -56,6 +56,26 @@ object Boards {
         Board("other_rp2350", "Other RP2350 board", Chip.RP2350, emptyList()),
     )
 
+    /** arduino-pico board ids (FQBN rp2040:rp2040:<id>) used by the cloud compile workflow. */
+    private val arduinoIds = mapOf(
+        "pico" to "rpipico", "pico_w" to "rpipicow", "pico2" to "rpipico2", "pico2_w" to "rpipico2w",
+        "xiao_rp2350" to "seeed_xiao_rp2350", "xiao_rp2040" to "seeed_xiao_rp2040",
+        "rp2350_zero" to "waveshare_rp2350_zero", "rp2040_zero" to "waveshare_rp2040_zero",
+        "tiny2350" to "pimoroni_tiny2350", "tiny2040" to "pimoroni_tiny2040", "qtpy_rp2040" to "adafruit_qtpy",
+        "promicro_rp2350" to "sparkfun_promicrorp2350", "promicro_rp2040" to "sparkfun_promicrorp2040",
+        "feather_rp2350" to "adafruit_feather_rp2350_hstx", "feather_rp2040" to "adafruit_feather",
+        "thingplus_rp2350" to "sparkfun_thingplusrp2350", "thingplus_rp2040" to "sparkfun_thingplusrp2040",
+        "rp2350_plus" to "waveshare_rp2350_plus", "rp2040_plus" to "waveshare_rp2040_plus",
+        "pico_plus2" to "pimoroni_pico_plus_2", "picolipo" to "rpipico", "purple_rp2040" to "rpipico",
+        "yd_rp2040" to "vccgnd_yd_rp2040", "other_rp2040" to "generic", "other_rp2350" to "generic_rp2350",
+    )
+
+    fun arduinoId(board: Board): String = arduinoIds[board.id] ?: if (board.chip == Chip.RP2350) "generic_rp2350" else "generic"
+
+    /** A file name that names [board], so the compatibility check recognises compiled firmware. */
+    fun firmwareFileName(project: String, board: Board): String =
+        "$project-${board.keywords.firstOrNull() ?: byId(board.base)?.keywords?.firstOrNull() ?: board.id}.uf2"
+
     fun byId(id: String?): Board? = all.firstOrNull { it.id == id }
 
     private fun tokens(text: String): List<String> =

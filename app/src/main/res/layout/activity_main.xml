@@ -48,6 +48,14 @@
                     android:textColor="@color/text_dim"
                     android:textSize="13sp" />
             </LinearLayout>
+
+            <Button
+                android:id="@+id/codeButton"
+                style="@style/ButtonGhost"
+                android:layout_width="wrap_content"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="&lt;/&gt; Code" />
         </LinearLayout>
 
         <!-- 1. Device -->
