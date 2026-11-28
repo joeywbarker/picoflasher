@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pico Flasher</string>
+    <string name="choose_file">Choose .uf2 file</string>
+    <string name="scan">Scan USB</string>
+    <string name="reboot_bootsel">Enter BOOTSEL</string>
+    <string name="flash">Flash firmware</string>
+    <string name="no_file">No file yet</string>
+    <string name="no_device">Plug your board in with a USB-C OTG cable or adapter.</string>
+</resources>

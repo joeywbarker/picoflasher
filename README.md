@@ -1,0 +1,36 @@
+# Pico Flasher (Android)
+
+Flash `.uf2` firmware onto a Raspberry Pi Pico (RP2040) or Pico 2 (RP2350) from an Android phone over USB-C OTG.
+
+## How it works
+
+- A Pico in **BOOTSEL** mode appears as a USB drive (`RPI-RP2` or `RP2350`). Android apps can't mount USB drives,
+  so the app talks to the drive directly with the USB Host API (SCSI over Bulk-Only Transport, `UsbMassStorage.kt`).
+- The Pico's boot ROM flashes any 512-byte sector written to it that is a UF2 block, so the app writes the
+  UF2 blocks straight to free sectors. No FAT library is needed (the boot drive is FAT16, which common Android
+  FAT libraries can't write).
+- **Reboot to BOOTSEL** without touching the button, if the Pico runs pico-sdk firmware with USB stdio
+  (or Arduino-Pico): the app sends picotool's reset-interface request, or falls back to the "1200 baud touch"
+  on the USB serial port. MicroPython and CircuitPython don't expose this; hold BOOTSEL instead.
+- The app checks the UF2 family ID and warns if the file is for the other chip (RP2040 vs RP2350).
+
+No third-party libraries. Kotlin, platform APIs only, minSdk 23 (Android 6).
+
+## Use
+
+1. Install the APK. Connect the Pico with a USB-C OTG cable/adapter (some phones need OTG enabled in Settings).
+2. Hold **BOOTSEL** while plugging in, or tap **Reboot to BOOTSEL**. Allow USB access when Android asks.
+3. **Choose .uf2 file**, then **Flash firmware**. The Pico reboots into the new firmware when done.
+
+## Build
+
+- Android Studio: open this folder and Run.
+- Command line (Android SDK installed): `./gradlew assembleRelease` → `app/build/outputs/apk/release/`.
+- GitHub: push this folder to a repo; the included Actions workflow builds the APK and attaches it as an artifact.
+
+## Files
+
+- `MainActivity.kt` — UI, USB permission, file picker
+- `PicoDevices.kt` — device detection, reboot to BOOTSEL, flashing loop
+- `UsbMassStorage.kt` — minimal USB mass storage (SCSI) driver
+- `Uf2File.kt` — UF2 parsing/validation and family IDs
