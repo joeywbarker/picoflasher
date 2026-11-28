@@ -84,8 +84,8 @@ class EditorActivity : Activity() {
         findViewById<View>(R.id.send).setOnClickListener { withSerial { sendLine(it) } }
         findViewById<View>(R.id.openRepo).setOnClickListener { repoMenu() }
         findViewById<View>(R.id.getMicroPython).setOnClickListener {
-            say("Download the MicroPython .uf2 for your board, then flash it from the main screen.")
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://micropython.org/download/?port=rp2")))
+            setResult(RESULT_OK, Intent().putExtra(EXTRA_INSTALL_MICROPYTHON, true))
+            finish()
         }
 
         val filter = IntentFilter(ACTION_USB_PERMISSION)
@@ -139,7 +139,7 @@ class EditorActivity : Activity() {
         console.text = if (m == CodeMode.ARDUINO)
             "Tap Compile & flash: your code is compiled on GitHub for ${board?.name ?: "your board"} (about a minute), then flashed.\n"
         else
-            "The board must be running MicroPython (tap Get MicroPython to install it). Run sends your code over USB and shows its output.\n"
+            "The board must be running MicroPython (tap Install MicroPython to put it on in one step). Run sends your code over USB and shows its output.\n"
     }
 
     private fun updatePrimary() {
@@ -366,6 +366,7 @@ class EditorActivity : Activity() {
     companion object {
         const val EXTRA_BOARD = "board"
         const val EXTRA_AUTOFLASH = "autoflash"
+        const val EXTRA_INSTALL_MICROPYTHON = "install_micropython"
         private const val ACTION_USB_PERMISSION = "com.picoflasher.app.EDITOR_USB_PERMISSION"
         private const val PREF_MODE = "editor_mode"
         private const val PREF_PROJECT = "editor_project"

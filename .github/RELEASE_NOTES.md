@@ -12,6 +12,7 @@ Flash `.uf2` firmware onto a Raspberry Pi Pico (RP2040) or Pico 2 (RP2350) board
 
 - Flashes UF2 files to the Pico's boot drive, and can switch a running Pico into BOOTSEL for you.
 - Knows 25 boards (Pico, Pico 2, XIAO, Zero, Tiny, QT Py, Feather, Pro Micro, Thing Plus, Plus, LiPo, clones) and warns before flashing a file built for a different board or chip.
+- **Install MicroPython (one tap)**: downloads the latest official MicroPython for the board you picked from micropython.org and flashes it.
 - **</> Code** editor: compile Arduino code to a UF2 on GitHub and flash it, or run and save MicroPython code over USB.
 
 Not yet tested on every board. Send the app's activity log if something goes wrong.

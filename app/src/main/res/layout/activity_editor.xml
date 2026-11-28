@@ -219,7 +219,7 @@
             android:layout_width="0dp"
             android:layout_marginStart="4dp"
             android:layout_weight="1"
-            android:text="Get MicroPython" />
+            android:text="Install MicroPython" />
     </LinearLayout>
 
     <Button

@@ -108,6 +108,7 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(this, EditorActivity::class.java)
                 .putExtra(EditorActivity.EXTRA_BOARD, selectedBoard?.id), REQUEST_EDITOR)
         }
+        findViewById<Button>(R.id.micropythonButton).setOnClickListener { installMicroPython() }
         rebootButton.setOnClickListener { current?.let { withPermission(it.device, ::rebootToBootsel) } }
         flashButton.setOnClickListener { confirmAndFlash() }
         findViewById<TextView>(R.id.logToggle).setOnClickListener {
@@ -247,6 +248,7 @@ class MainActivity : Activity() {
         rebootButton.isEnabled = !busy && d?.canRebootToBootsel == true
         flashButton.isEnabled = !busy && firmware != null && (d?.inBootsel == true || d?.hasDrive == true)
         chooseButton.isEnabled = !busy
+        findViewById<Button>(R.id.micropythonButton).isEnabled = !busy
         boardSpinner.isEnabled = !busy
         flashButton.text = when {
             busy -> "Working…"
@@ -324,6 +326,8 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_PICK_FILE && resultCode == RESULT_OK) data?.data?.let { loadFirmware(it) }
+        if (requestCode == REQUEST_EDITOR && resultCode == RESULT_OK &&
+            data?.getBooleanExtra(EditorActivity.EXTRA_INSTALL_MICROPYTHON, false) == true) installMicroPython()
         if (requestCode == REQUEST_EDITOR && resultCode == RESULT_OK) data?.data?.let {
             loadFirmware(it, autoFlash = data.getBooleanExtra(EditorActivity.EXTRA_AUTOFLASH, false))
         }
@@ -337,6 +341,28 @@ class MainActivity : Activity() {
             d.inBootsel || d.hasDrive -> { autoFlash = false; confirmAndFlash() }
             d.canRebootToBootsel -> { log("Compiled. Switching the board to BOOTSEL…"); withPermission(d.device, ::rebootToBootsel) }
             else -> log("Compiled. Hold ${selectedBoard?.bootButton ?: "BOOT"} and replug the board; it will flash automatically.")
+        }
+    }
+
+    /** One tap: download the right MicroPython for the selected board, then flash it like a compiled sketch. */
+    private fun installMicroPython() {
+        if (busy) return
+        val board = selectedBoard
+        val chip = current?.chip ?: Chip.UNKNOWN
+        log("Getting MicroPython for ${board?.name ?: "your board"}…")
+        fileTitle.text = "MicroPython"
+        fileStatus.text = "Downloading from micropython.org…"
+        worker.execute {
+            try {
+                val file = MicroPythonFirmware.download(board, chip, cacheDir) { msg -> runOnUiThread { fileStatus.text = msg; log(msg) } }
+                runOnUiThread { loadFirmware(Uri.fromFile(file), autoFlash = true) }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    fileTitle.text = getString(R.string.no_file)
+                    fileStatus.text = e.message ?: "Could not download MicroPython."
+                    log(fileStatus.text.toString())
+                }
+            }
         }
     }
 

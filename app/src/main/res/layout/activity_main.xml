@@ -166,6 +166,13 @@
                 android:layout_width="match_parent"
                 android:layout_marginTop="14dp"
                 android:text="@string/choose_file" />
+
+            <Button
+                android:id="@+id/micropythonButton"
+                style="@style/ButtonGhost"
+                android:layout_width="match_parent"
+                android:layout_marginTop="8dp"
+                android:text="Install MicroPython (one tap)" />
         </LinearLayout>
 
         <!-- Compatibility check -->
