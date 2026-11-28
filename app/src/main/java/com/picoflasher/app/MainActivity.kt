@@ -141,7 +141,22 @@ class MainActivity : Activity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) refreshDevice()
+        if (intent?.action == ACTION_FLASH) {
+            val from = intent.getStringExtra(EXTRA_SOURCE)
+            log(if (from == "com.picoslot.app") "Pico Slot rebooted the board into BOOTSEL. Waiting for its boot drive…"
+                else "Waiting for a board in BOOTSEL…")
+            intent.data?.let { loadFirmware(it) }
+            waitForBootDrive()
+        }
         intent?.data?.let { if (intent.action == Intent.ACTION_VIEW) loadFirmware(it) }
+    }
+
+    /** After a hand-off the boot drive appears a moment later: look every 250 ms for up to 5 s. */
+    private fun waitForBootDrive(tries: Int = 20) {
+        refreshDevice()
+        if (current?.inBootsel == true || current?.hasDrive == true) return log("Boot drive found. Choose a .uf2 file and tap Flash.")
+        if (tries > 0) deviceDot.postDelayed({ if (!isDestroyed) waitForBootDrive(tries - 1) }, 250)
+        else log("No boot drive yet. If the board didn't switch, hold BOOTSEL and replug it.")
     }
 
     override fun onDestroy() {
@@ -426,33 +441,46 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The write runs in [FlashService] (foreground + wake lock), so the screen or an app switch can't cut it off. */
     private fun flash(device: UsbDevice) {
         val uf2 = firmware ?: return
-        runBusy("Flashing $firmwareName to ${selectedBoard?.name ?: "board"}…") {
-            PicoDevices.flash(usbManager, device, uf2) { p ->
+        if (FlashService.running) return log("A flash is already running.")
+        startBusy("Flashing $firmwareName to ${selectedBoard?.name ?: "board"}…")
+        FlashService.run(this, FlashService.Job(
+            title = "Flashing ${firmwareName ?: "firmware"}",
+            work = { progress -> PicoDevices.flash(usbManager, device, uf2, { msg -> runOnUiThread { log(msg) } }, progress) },
+            onProgress = { p ->
                 runOnUiThread {
                     progressBar.progress = (p * 1000).toInt()
                     progressText.text = "${(p * 100).toInt()}%"
                 }
-            }
-        }
+            },
+            onDone = { result -> runOnUiThread { finishBusy(result) } },
+        ))
     }
 
     private fun runBusy(start: String, work: () -> String) {
+        startBusy(start)
+        worker.execute {
+            val result = try { work() } catch (e: Exception) { "Error: ${e.message}" }
+            runOnUiThread { finishBusy(result) }
+        }
+    }
+
+    private fun startBusy(start: String) {
         busy = true
         progressBar.progress = 0
         progressText.text = ""
         updateButtons()
         log(start)
-        worker.execute {
-            val result = try { work() } catch (e: Exception) { "Error: ${e.message}" }
-            runOnUiThread {
-                busy = false
-                log(result)
-                progressText.text = if (result.startsWith("Error")) "Failed. See the log below." else "Done"
-                refreshDevice()
-            }
-        }
+    }
+
+    private fun finishBusy(result: String) {
+        if (isDestroyed) return
+        busy = false
+        log(result)
+        progressText.text = if (result.startsWith("Error")) "Failed. See the log below." else "Done"
+        refreshDevice()
     }
 
     private fun log(msg: String) {
@@ -466,6 +494,9 @@ class MainActivity : Activity() {
 
     companion object {
         private const val ACTION_USB_PERMISSION = "com.picoflasher.app.USB_PERMISSION"
+        /** Launch intent other apps (Pico Slot) use to hand a board over after sending it to BOOTSEL. */
+        const val ACTION_FLASH = "com.picoflasher.action.FLASH"
+        const val EXTRA_SOURCE = "source"
         private const val REQUEST_PICK_FILE = 1
         private const val REQUEST_EDITOR = 2
         private const val PREF_BOARD = "board"

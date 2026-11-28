@@ -12,7 +12,15 @@ Flash `.uf2` firmware onto a Raspberry Pi Pico (RP2040) or Pico 2 (RP2350) from 
 - **Reboot to BOOTSEL** without touching the button, if the Pico runs pico-sdk firmware with USB stdio
   (or Arduino-Pico): the app sends picotool's reset-interface request, or falls back to the "1200 baud touch"
   on the USB serial port. MicroPython and CircuitPython don't expose this; hold BOOTSEL instead.
-- The app checks the UF2 family ID and warns if the file is for the other chip (RP2040 vs RP2350).
+- Before writing, it polls the drive for up to 5 s (every 250 ms) until it can read `INFO_UF2.TXT` from the
+  FAT16 root directory, and checks the chip it names (RP2040 or RP2350) against the file's UF2 family ID
+  (`0xe48bff56` RP2040, `0xe48bff59`/`5a`/`5b` RP2350). A file for the other chip is refused.
+- Blocks go out one 512-byte sector per write, in file order, so the boot ROM gets the last block last and
+  reboots into the new firmware.
+- The write runs in a foreground service holding a partial wake lock, so the screen timing out or switching
+  apps can't stop a flash halfway.
+- Other apps can hand a board over with the `com.picoflasher.action.FLASH` intent (Pico Slot's
+  **Reboot to BOOTSEL & Open Pico Flasher** does this). Pico Flasher then watches for the boot drive.
 
 No third-party libraries. Kotlin, platform APIs only, minSdk 23 (Android 6).
 

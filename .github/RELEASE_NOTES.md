@@ -8,6 +8,16 @@ Flash `.uf2` firmware onto a Raspberry Pi Pico (RP2040) or Pico 2 (RP2350) board
 2. If Android asks, allow installing apps from your browser or files app.
 3. Updates install over the previous version. If your current Pico Flasher came from the old "latest" download (before versioned releases), uninstall it once first: it was signed with a different key. After that, every update installs over the previous one.
 
+## What's new
+
+- **Flashing can't be cut off halfway.** The write runs as a foreground service with a wake lock, so the screen
+  timing out or switching apps doesn't stop it. A notification shows progress.
+- **Checks the board before writing.** It waits up to 5 s for the boot drive's `INFO_UF2.TXT`, reads the chip
+  (RP2040 or RP2350) and refuses a file whose UF2 family is for the other chip.
+- **Clean finish:** blocks are written one 512-byte sector at a time in file order, so the Pico reboots on the last one.
+- **Hand-off from Pico Slot:** its *Reboot to BOOTSEL & Open Pico Flasher* button opens Pico Flasher, which then
+  waits for the boot drive.
+
 ## What it does
 
 - Flashes UF2 files to the Pico's boot drive, and can switch a running Pico into BOOTSEL for you.
