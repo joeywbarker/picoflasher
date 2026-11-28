@@ -16,11 +16,16 @@ Flash `.uf2` firmware onto a Raspberry Pi Pico (RP2040) or Pico 2 (RP2350) from 
 
 No third-party libraries. Kotlin, platform APIs only, minSdk 23 (Android 6).
 
+## Install
+
+On your phone, open https://github.com/joeywbarker/picoflasher/releases/latest and download `PicoFlasher.apk`, then open it (allow installs from your browser if Android asks).
+
 ## Use
 
 1. Install the APK. Connect the Pico with a USB-C OTG cable/adapter (some phones need OTG enabled in Settings).
 2. Hold **BOOTSEL** while plugging in, or tap **Reboot to BOOTSEL**. Allow USB access when Android asks.
-3. **Choose .uf2 file**, then **Flash firmware**. The Pico reboots into the new firmware when done.
+3. Pick your board (the app auto-detects it when it can), **Choose .uf2 file**, then **Flash firmware**.
+   The app checks which board the file was built for and asks before flashing a mismatched or unknown file. The Pico reboots into the new firmware when done.
 
 ## Build
 
