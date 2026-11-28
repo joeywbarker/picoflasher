@@ -3,6 +3,10 @@
 
     <uses-feature android:name="android.hardware.usb.host" android:required="true" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Flashing runs as a foreground service with a wake lock so it can't be cut off halfway. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <application
         android:allowBackup="false"
@@ -18,6 +22,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Hand-off from other apps, e.g. Pico Slot's "Reboot to BOOTSEL & Open Pico Flasher". -->
+            <intent-filter>
+                <action android:name="com.picoflasher.action.FLASH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- Offer to open this app when a Raspberry Pi device is plugged in. -->
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
@@ -26,6 +35,10 @@
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/device_filter" />
         </activity>
+        <service
+            android:name=".FlashService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
         <activity
             android:name=".EditorActivity"
             android:exported="false"

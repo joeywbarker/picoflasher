@@ -70,6 +70,62 @@ class UsbMassStorage private constructor(
         if (!command(cdb, chunk, len, false)) throw IOException("WRITE failed at sector $lba.")
     }
 
+    /** Reads [count] sectors starting at logical block [lba]. */
+    fun readSectors(lba: Long, count: Int): ByteArray {
+        val len = count * blockSize
+        val cdb = ByteBuffer.allocate(10).order(ByteOrder.BIG_ENDIAN).apply {
+            put(0x28) // READ(10)
+            put(0)
+            putInt(lba.toInt())
+            put(0)
+            putShort(count.toShort())
+            put(0)
+        }.array()
+        val data = ByteArray(len)
+        if (!command(cdb, data, len, true)) throw IOException("READ failed at sector $lba.")
+        return data
+    }
+
+    /**
+     * Reads INFO_UF2.TXT from the boot drive's FAT16 root directory (the boot ROM's virtual drive has an MBR
+     * on sector 0 or starts straight with the FAT boot sector). Returns null if the file isn't there.
+     */
+    fun readInfoUf2(): String? {
+        var boot = readSectors(0, 1)
+        val le = ByteBuffer.wrap(boot).order(ByteOrder.LITTLE_ENDIAN)
+        var volumeLba = 0L
+        val isBootSector = (boot[0].toInt() and 0xFF) in setOf(0xEB, 0xE9) && le.getShort(11).toInt() == 512
+        if (!isBootSector) {
+            if ((boot[510].toInt() and 0xFF) != 0x55 || (boot[511].toInt() and 0xFF) != 0xAA) return null
+            volumeLba = le.getInt(0x1C6).toLong() and 0xFFFFFFFFL // first partition's start sector
+            boot = readSectors(volumeLba, 1)
+        }
+        val bpb = ByteBuffer.wrap(boot).order(ByteOrder.LITTLE_ENDIAN)
+        if (bpb.getShort(11).toInt() != 512) return null
+        val perCluster = boot[13].toInt() and 0xFF
+        val reserved = bpb.getShort(14).toInt() and 0xFFFF
+        val fats = boot[16].toInt() and 0xFF
+        val rootEntries = bpb.getShort(17).toInt() and 0xFFFF
+        val fatSectors = bpb.getShort(22).toInt() and 0xFFFF
+        if (perCluster == 0 || rootEntries == 0) return null
+        val rootLba = volumeLba + reserved + fats.toLong() * fatSectors
+        val rootSectors = (rootEntries * 32 + 511) / 512
+        val dataLba = rootLba + rootSectors
+        val root = readSectors(rootLba, minOf(rootSectors, 32))
+        val dir = ByteBuffer.wrap(root).order(ByteOrder.LITTLE_ENDIAN)
+        for (e in 0 until root.size / 32) {
+            val o = e * 32
+            if (root[o].toInt() == 0) break
+            if (String(root, o, 11, Charsets.US_ASCII) != "INFO_UF2TXT") continue
+            val cluster = dir.getShort(o + 26).toInt() and 0xFFFF
+            val size = dir.getInt(o + 28).coerceIn(0, perCluster * 512)
+            if (cluster < 2 || size == 0) return null
+            val data = readSectors(dataLba + (cluster - 2).toLong() * perCluster, (size + 511) / 512)
+            return String(data, 0, size, Charsets.US_ASCII)
+        }
+        return null
+    }
+
     private fun requestSense() {
         runCatching { command(byteArrayOf(0x03, 0, 0, 0, 18, 0), ByteArray(18), 18, true) }
     }

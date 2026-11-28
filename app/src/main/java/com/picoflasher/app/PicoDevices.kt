@@ -137,37 +137,70 @@ object PicoDevices {
         }
     }
 
+    /** Chip named in the boot drive's INFO_UF2.TXT ("Model: Raspberry Pi RP2" / "Board-ID: RPI-RP2" or RP2350). */
+    fun chipFromInfo(info: String): Chip = when {
+        info.contains("RP2350") -> Chip.RP2350
+        info.contains("RPI-RP2") || info.contains("RP2040") || info.contains("Raspberry Pi RP2") -> Chip.RP2040
+        else -> Chip.UNKNOWN
+    }
+
     /**
      * Writes [uf2] to the boot drive of a device in BOOTSEL mode.
-     * [progress] receives values from 0.0 to 1.0. Returns a summary message.
+     *
+     * 1. Polls up to 5 s (every 250 ms) for the drive and its INFO_UF2.TXT, then checks the chip it names
+     *    (RP2040 / RP2350) against the file's UF2 family IDs before writing anything.
+     * 2. Streams the file's 512-byte blocks one by one, in file order, with nothing buffered or reordered,
+     *    so the boot ROM sees the final block last and reboots into the new firmware.
+     * [log] gets status lines, [progress] values from 0.0 to 1.0. Returns a summary message.
      */
-    fun flash(manager: UsbManager, device: UsbDevice, uf2: Uf2File, progress: (Float) -> Unit): String {
+    fun flash(manager: UsbManager, device: UsbDevice, uf2: Uf2File, log: (String) -> Unit, progress: (Float) -> Unit): String {
         val storage = UsbMassStorage.open(manager, device)
         val total = uf2.sectorCount
         var written = 0
         try {
-            storage.init()
+            var info: String? = null
+            var ready = false
+            val deadline = System.currentTimeMillis() + MOUNT_TIMEOUT_MS
+            while (info == null) {
+                runCatching {
+                    if (!ready) { storage.init(); ready = true }
+                    info = storage.readInfoUf2()
+                }
+                if (info != null || System.currentTimeMillis() > deadline) break
+                Thread.sleep(MOUNT_POLL_MS)
+            }
+            if (!ready) throw IOException("The boot drive did not become ready within 5 s. Replug the board in BOOTSEL and try again.")
+            val chip = info?.let { chipFromInfo(it) } ?: classify(device).chip
+            if (info != null) {
+                val model = info!!.lines().firstOrNull { it.startsWith("Model:") }?.substringAfter(":")?.trim()
+                log("Boot drive says: ${model ?: chip.label}.")
+            } else {
+                log("INFO_UF2.TXT wasn't readable; going by the USB ID (${chip.label}).")
+            }
+            uf2.compatibilityWarning(chip)?.let { throw IOException("Not flashed: $it") }
             require(total <= storage.blockCount / 2) { "Firmware is larger than the boot drive can take." }
             // Put the blocks in the second half of the drive, well away from the FAT and directory sectors.
             val startLba = storage.blockCount / 2
-            val perWrite = 32 // 32 x 512 = 16 KB per USB transfer
             while (written < total) {
-                val n = minOf(perWrite, total - written)
-                storage.writeSectors(startLba + written, uf2.bytes, written * Uf2File.BLOCK_SIZE, n)
-                written += n
-                progress(written.toFloat() / total)
+                storage.writeSectors(startLba + written, uf2.bytes, written * Uf2File.BLOCK_SIZE, 1)
+                written++
+                if (written % 16 == 0 || written == total) progress(written.toFloat() / total)
             }
         } catch (e: IOException) {
             // The boot ROM reboots into the new firmware as soon as it has every block,
             // which can cut off the reply to the very last write.
-            if (written + 32 >= total && written > 0) {
+            if (written >= total - 1 && written > 0) {
                 progress(1f)
                 return "All blocks sent; the Pico rebooted into the new firmware."
             }
+            if (written == 0) throw e
             throw IOException("Flashing stopped at block $written of $total: ${e.message}", e)
         } finally {
             storage.close()
         }
         return "Wrote $total blocks (${uf2.payloadBytes / 1024} KB). The Pico should now reboot into the new firmware."
     }
+
+    private const val MOUNT_TIMEOUT_MS = 5000L
+    private const val MOUNT_POLL_MS = 250L
 }
