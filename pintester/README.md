@@ -12,8 +12,8 @@ segment by segment. Pins are named by their printed GP labels only.
   (`INFO`, `HIGH`/`LOW`/`TOGGLE <pin>`, `PULSE <pin> <ms>`, `IN`/`UP`/`DOWN <pin>`, `READ <pin>`, `STATE`, `OFF`, `BOOTSEL`).
   GP23 and GP24 (Pico power circuit) are refused.
 - `firmware/test/` runs the firmware's command handling on a computer against fake pins: `sh pintester/firmware/test/run.sh`.
-- `app/` the Android app. It carries the firmware and hands it to Pico Flasher (`com.picoflasher.action.FLASH`) to flash.
-  Without Pico Flasher it offers to save the `.uf2` instead.
+- `app/` the Android app. It carries the firmware and flashes it itself onto a Pico in BOOTSEL (`Flasher.kt`, same
+  method as Pico Flasher). If a Pico runs other firmware, it asks, then switches it to BOOTSEL (1200 baud touch) and flashes.
 
 ## Build
 
