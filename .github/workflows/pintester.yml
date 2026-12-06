@@ -1,0 +1,91 @@
+# Builds Pico Pin Tester (pintester/): the tester firmware first, then the app with that firmware inside.
+# Every build gets one version, 1.0.<run number>, used by the app, the firmware and the file names:
+#   PicoPinTester-v1.0.N.apk and PicoPinTester-fw-v1.0.N.uf2, on the release "pintester-v1.0.N".
+# These releases are never marked "latest", so Pico Flasher's download link keeps pointing at Pico Flasher.
+name: Build Pico Pin Tester
+
+on:
+  push:
+    branches: [main]
+    paths: ['pintester/**', '.github/workflows/pintester.yml']
+  pull_request:
+    paths: ['pintester/**', '.github/workflows/pintester.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CORE_URL: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino-pico-${{ runner.os }}-v1
+
+      - name: Install the RP2040 core
+        run: |
+          arduino-cli core update-index --additional-urls "$CORE_URL"
+          arduino-cli core install rp2040:rp2040 --additional-urls "$CORE_URL"
+
+      - name: Test the firmware's command set (on this computer, fake pins)
+        run: sh pintester/firmware/test/run.sh
+
+      - name: Compile the tester firmware
+        run: |
+          echo "#define FW_VERSION \"$VERSION\"" > pintester/firmware/pintester/version.h
+          arduino-cli compile --fqbn rp2040:rp2040:rpipico --output-dir fw-out pintester/firmware/pintester
+          mkdir -p pintester/app/src/main/assets
+          cp fw-out/pintester.ino.uf2 pintester/app/src/main/assets/pintester.uf2
+          printf '%s' "$VERSION" > pintester/app/src/main/assets/pintester.uf2.version
+          cp fw-out/pintester.ino.uf2 "PicoPinTester-fw-v$VERSION.uf2"
+          # The version string must be inside the firmware image.
+          grep -a -q "fw=$VERSION " "fw-out/pintester.ino.bin"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build the app
+        run: ./gradlew --no-daemon -p pintester assembleRelease -PbuildNumber=${{ github.run_number }}
+
+      - name: Check the APK before publishing
+        run: |
+          apk=pintester/app/build/outputs/apk/release/app-release.apk
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
+          "$aapt" dump badging "$apk" | grep -q "package: name='com.picoflasher.pintester' .*versionName='$VERSION'"
+          [ "$(unzip -p "$apk" assets/pintester.uf2.version)" = "$VERSION" ]
+          unzip -p "$apk" assets/pintester.uf2 | cmp - "PicoPinTester-fw-v$VERSION.uf2"
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$apksigner" verify --print-certs "$apk" | grep "SHA-256"
+          cp "$apk" "PicoPinTester-v$VERSION.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PicoPinTester-v${{ env.VERSION }}
+          path: |
+            PicoPinTester-v${{ env.VERSION }}.apk
+            PicoPinTester-fw-v${{ env.VERSION }}.uf2
+
+      - name: Publish this version
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pintester-v${{ env.VERSION }}
+          name: Pico Pin Tester v${{ env.VERSION }}
+          body_path: pintester/RELEASE_NOTES.md
+          make_latest: false
+          files: |
+            PicoPinTester-v${{ env.VERSION }}.apk
+            PicoPinTester-fw-v${{ env.VERSION }}.uf2

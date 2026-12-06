@@ -1,0 +1,6 @@
+.gradle/
+build/
+local.properties
+# Written by the GitHub build:
+app/src/main/assets/
+firmware/pintester/version.h

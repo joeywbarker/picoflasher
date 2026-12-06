@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A chip with one lit pin: Pico Pin Tester. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#151821" android:pathData="M10,2h28a8,8 0 0 1 8,8v28a8,8 0 0 1 -8,8h-28a8,8 0 0 1 -8,-8v-28a8,8 0 0 1 8,-8z"/>
+    <path android:fillColor="#2BD98B" android:pathData="M16,13h16a3,3 0 0 1 3,3v16a3,3 0 0 1 -3,3h-16a3,3 0 0 1 -3,-3v-16a3,3 0 0 1 3,-3z"/>
+    <path android:fillColor="#4A5163" android:pathData="M18,8h2v5h-2zM28,8h2v5h-2zM18,35h2v5h-2zM8,18h5v2h-5zM8,28h5v2h-5zM35,18h5v2h-5zM35,28h5v2h-5z"/>
+    <path android:fillColor="#FFB547" android:pathData="M28,35h2v5h-2z"/>
+</vector>
