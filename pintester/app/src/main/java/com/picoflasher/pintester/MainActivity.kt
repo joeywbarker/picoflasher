@@ -3,7 +3,6 @@ package com.picoflasher.pintester
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.PendingIntent
-import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -58,6 +57,9 @@ class MainActivity : Activity() {
     private var selected = -1
     private var lastDrive: String? = null // "HIGH" or "LOW": what Prev/Next repeats
     private var polling = false
+    private var pendingInstall = false // flash the tester firmware as soon as a Pico in BOOTSEL is reachable
+    private var flashing = false
+    private var problem: String? = null // why the last connection attempt didn't find the tester firmware
     private var resumed = false
 
     private val cells = HashMap<Int, TextView>()
@@ -65,6 +67,7 @@ class MainActivity : Activity() {
     private lateinit var statusTitle: TextView
     private lateinit var statusDetail: TextView
     private lateinit var actionButton: Button
+    private lateinit var retryButton: Button
     private lateinit var controls: LinearLayout
     private lateinit var selectedLabel: TextView
     private lateinit var pulseMs: EditText
@@ -137,7 +140,9 @@ class MainActivity : Activity() {
         if (dev == null) return setLink(null, Link.NONE)
         if (!PinSerial.hasSerial(dev)) {
             // A Pico with no USB serial port: in BOOTSEL (the boot drive), as every new Pico is.
-            return setLink(dev, Link.BOOTSEL)
+            if (!flashing) setLink(dev, Link.BOOTSEL)
+            if (pendingInstall && !flashing) startFlash(dev)
+            return
         }
         if (link == Link.TESTER && device?.deviceName == dev.deviceName) return
         if (!usbManager.hasPermission(dev)) {
@@ -149,12 +154,19 @@ class MainActivity : Activity() {
         worker.execute {
             serial?.close()
             serial = null
+            var why: String? = null
             val (newLink, version) = try {
                 val s = PinSerial.open(usbManager, dev)
-                // The board may still be starting up: try INFO a few times.
+                // The board may still be starting up: ask INFO for up to 3 s.
                 var reply = ""
-                for (i in 0 until 4) {
-                    reply = runCatching { s.command("INFO", 500) }.getOrDefault("")
+                var err: String? = null
+                for (i in 0 until 6) {
+                    try {
+                        reply = s.command("INFO", 500)
+                        err = null
+                    } catch (e: IOException) {
+                        err = e.message
+                    }
                     if (reply.startsWith("OK PINTEST")) break
                 }
                 if (reply.startsWith("OK PINTEST")) {
@@ -162,13 +174,18 @@ class MainActivity : Activity() {
                     Link.TESTER to Regex("fw=(\\S+)").find(reply)?.groupValues?.get(1)
                 } else {
                     s.close()
+                    why = if (reply.isNotEmpty()) "It answered \"${reply.take(60)}\" instead of the tester firmware's reply."
+                        else "It sent no answer in 3 s (${err ?: "no data"})."
                     Link.OTHER to null
                 }
             } catch (e: IOException) {
-                ui.post { log("Could not talk to the Pico: ${e.message}") }
+                why = "Could not open its USB serial port: ${e.message} Another app, such as Pico Slot, may be holding " +
+                    "the Pico. Close that app (swipe it away in recent apps), then tap Check again."
                 Link.OTHER to null
             }
             ui.post {
+                problem = why
+                why?.let { log(it) }
                 firmwareVersion = version
                 setLink(dev, newLink)
                 if (newLink == Link.TESTER) {
@@ -195,21 +212,22 @@ class MainActivity : Activity() {
                 "Plug the Pico into the phone with a USB-C OTG cable. A new Pico shows up as a boot drive; " +
                     "hold BOOTSEL while plugging in to get that on a used one.", null)
             Link.BOOTSEL -> status("Pico in BOOTSEL (boot drive)",
-                "It has no tester firmware running yet. Tap below: Pico Flasher opens with the tester firmware " +
-                    "loaded, then tap Flash firmware there and come back here.",
+                "No tester firmware running yet. Tap below to flash it from this app (a few seconds). " +
+                    "Allow USB access if Android asks.",
                 "Install tester firmware" + (bundled?.let { " v$it" } ?: "")) { installFirmware() }
             Link.TESTER -> {
                 val v = firmwareVersion ?: "unknown"
                 if (bundled != null && v != bundled) status("Tester firmware v$v",
                     "This app carries tester firmware v$bundled. Update so the commands match.",
-                    "Update tester firmware") { rebootToBootsel(viaCommand = true) }
+                    "Update tester firmware") { pendingInstall = true; rebootToBootsel(viaCommand = true) }
                 else status("Tester firmware v$v", "Connected. Tap a pin, then a button. Changes happen on the board right away.", null)
             }
-            Link.OTHER -> status("Pico runs other firmware",
-                "It doesn't answer like the tester firmware (it may be the slot machine or MicroPython). " +
-                    "Installing the tester firmware replaces what is on this Pico.",
-                "Switch this Pico to BOOTSEL") { confirmReplace() }
+            Link.OTHER -> status("Tester firmware not found",
+                (problem ?: "It doesn't answer like the tester firmware.") +
+                    "\n\nIf the tester firmware isn't on this Pico, tap Install: it replaces what is on the Pico.",
+                "Install tester firmware" + (bundled?.let { " v$it" } ?: "")) { confirmReplace() }
         }
+        retryButton.visibility = if (newLink == Link.OTHER || newLink == Link.NONE) View.VISIBLE else View.GONE
         controls.alpha = if (newLink == Link.TESTER) 1f else 0.4f
         renderPins()
     }
@@ -218,7 +236,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Replace the firmware on this Pico?")
             .setMessage("The tester firmware will replace whatever this Pico runs now. To get the old program back you have to install it again.\n\nIf this is the slot machine's Pico, use a different Pico.")
-            .setPositiveButton("Switch to BOOTSEL") { _, _ -> rebootToBootsel(viaCommand = false) }
+            .setPositiveButton("Install") { _, _ -> pendingInstall = true; rebootToBootsel(viaCommand = false) }
             .setNegativeButton("Cancel", null)
             .show()
     }
@@ -232,7 +250,8 @@ class MainActivity : Activity() {
                     serial?.close()
                     serial = null
                 } else PinSerial.touch1200(usbManager, dev)
-                "Asked the Pico to switch to BOOTSEL. If nothing changes in a few seconds, unplug it, hold the BOOTSEL button and plug it in again."
+                "Asked the Pico to switch to BOOTSEL; the firmware installs as soon as it does. If nothing happens in a few " +
+                    "seconds, unplug it, hold the BOOTSEL button and plug it in again."
             } catch (e: IOException) {
                 "Could not switch it (${e.message}). Unplug the Pico, hold the BOOTSEL button and plug it in again."
             }
@@ -240,31 +259,43 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Opens Pico Flasher with the bundled firmware loaded. Without Pico Flasher, offers to save the file instead. */
     private fun installFirmware() {
+        val dev = device ?: return
         if (FirmwareProvider.bundledVersion(this) == null) return log("This build has no tester firmware inside.")
-        val intent = Intent(ACTION_PICO_FLASHER).setData(FirmwareProvider.uri(this))
-            .putExtra("source", packageName)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        try {
-            startActivity(intent)
-            log("Opened Pico Flasher with ${FirmwareProvider.fileName(this)}. Tap Flash firmware there, then come back.")
-        } catch (e: ActivityNotFoundException) {
-            log("Pico Flasher isn't installed. Save the firmware file and flash it with any UF2 tool.")
-            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, FirmwareProvider.fileName(this)), REQUEST_SAVE)
-        }
+        pendingInstall = true
+        startFlash(dev)
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        val uri = data?.data
-        if (requestCode != REQUEST_SAVE || resultCode != RESULT_OK || uri == null) return
-        try {
-            contentResolver.openOutputStream(uri)?.use { out -> assets.open(FirmwareProvider.ASSET).use { it.copyTo(out) } }
-            log("Saved ${FirmwareProvider.fileName(this)}.")
-        } catch (e: Exception) {
-            log("Could not save the file: ${e.message}")
+    /** Flashes the bundled tester firmware onto a Pico in BOOTSEL, asking for USB access first if needed. */
+    private fun startFlash(dev: UsbDevice) {
+        if (flashing) return
+        if (!usbManager.hasPermission(dev)) {
+            log("Asking for USB access to the boot drive…")
+            val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            val intent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
+            usbManager.requestPermission(dev, PendingIntent.getBroadcast(this, 0, intent, flags))
+            return
+        }
+        flashing = true
+        val v = FirmwareProvider.bundledVersion(this)
+        status("Installing tester firmware v$v…", "Keep the Pico plugged in.", null)
+        log("Flashing tester firmware v$v…")
+        worker.execute {
+            val msg = try {
+                val bytes = assets.open(FirmwareProvider.ASSET).use { it.readBytes() }
+                Flasher.flash(usbManager, dev, bytes) { pct -> ui.post { statusDetail.text = "Keep the Pico plugged in. $pct%" } }
+            } catch (e: Exception) {
+                "Install failed: ${e.message}"
+            }
+            ui.post {
+                flashing = false
+                pendingInstall = false
+                log(msg)
+                status(if (msg.startsWith("Install failed")) "Install failed" else "Firmware installed",
+                    if (msg.startsWith("Install failed")) msg else "$msg Allow USB access if Android asks.", null)
+                // The Pico comes back as a new USB device; the attach broadcast refreshes too.
+                ui.postDelayed({ refresh() }, 2500)
+            }
         }
     }
 
@@ -401,6 +432,8 @@ class MainActivity : Activity() {
         statusCard.addView(statusTitle)
         statusCard.addView(statusDetail, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) })
         statusCard.addView(actionButton, LinearLayout.LayoutParams(MATCH_PARENT, dp(46)).apply { topMargin = dp(10) })
+        retryButton = button("Check again") { link = Link.NONE; refresh() }
+        statusCard.addView(retryButton, LinearLayout.LayoutParams(MATCH_PARENT, dp(46)).apply { topMargin = dp(6) })
         add(statusCard)
 
         add(text("⚠ Never connect 5 V to a GP pin. Put a 220 Ω–1 kΩ resistor in series with every LED or display segment. " +
@@ -531,8 +564,6 @@ class MainActivity : Activity() {
     companion object {
         private const val RPI_VID = 0x2E8A
         private const val ACTION_USB_PERMISSION = "com.picoflasher.pintester.USB_PERMISSION"
-        private const val ACTION_PICO_FLASHER = "com.picoflasher.action.FLASH"
-        private const val REQUEST_SAVE = 1
 
         /** Pins the tester can drive, in GP order: everything on the Pico's edge plus the on-board LED. */
         private val USABLE = (0..22).toList() + listOf(25, 26, 27, 28)
