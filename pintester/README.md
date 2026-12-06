@@ -6,6 +6,10 @@ levels are read 3 times a second. **One pin at a time** (on by default) switches
 next one is driven; **Next pin ▶** steps to the next GP pin and repeats the last HIGH/LOW, for testing a display
 segment by segment. Pins are named by their printed GP labels only.
 
+**Display segment test** steps through GP11–13 and GP16–20 one at a time (OFF, then LOW on one pin) and names the
+segment that should light, for the common-anode display wired to the spare Pico (display pins 1, 2, 4, 5, 6, 7, 9, 10
+in that order, 3 and 8 to 3V3(OUT), 510 Ω each).
+
 ## Parts
 
 - `firmware/pintester/` Arduino-Pico sketch. Text commands over USB serial, listed at the top of `pintester.ino`

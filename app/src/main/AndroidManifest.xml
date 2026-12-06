@@ -27,6 +27,13 @@
                 <action android:name="com.picoflasher.action.FLASH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- The same hand-off with a firmware file attached (content:// or file:// URI), e.g. from Pico Pin Tester.
+                 A filter without <data> only matches intents without a URI, so this needs its own filter. -->
+            <intent-filter>
+                <action android:name="com.picoflasher.action.FLASH" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
             <!-- Offer to open this app when a Raspberry Pi device is plugged in. -->
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />

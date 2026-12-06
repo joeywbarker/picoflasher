@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private var flashing = false
     private var problem: String? = null // why the last connection attempt didn't find the tester firmware
     private var resumed = false
+    private var segIndex = -1 // segment test: index into SEGMENTS of the lit segment, -1 = not running
 
     private val cells = HashMap<Int, TextView>()
     private val logLines = java.util.ArrayDeque<String>()
@@ -75,6 +76,7 @@ class MainActivity : Activity() {
     private lateinit var prevButton: Button
     private lateinit var nextButton: Button
     private lateinit var logView: TextView
+    private lateinit var segLabel: TextView
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -343,6 +345,27 @@ class MainActivity : Activity() {
         send("$cmd GP$p")
     }
 
+    /**
+     * Segment test: lights one display segment at a time. OFF first (every pin back to input, so no other
+     * segment can light), then LOW on the segment's GP pin (common anode on 3V3: LOW lights it).
+     */
+    private fun segmentStep(dir: Int) {
+        if (link != Link.TESTER) return log("Connect a Pico running the tester firmware first.")
+        segIndex = if (segIndex < 0) (if (dir > 0) 0 else SEGMENTS.lastIndex) else (segIndex + dir + SEGMENTS.size) % SEGMENTS.size
+        val seg = SEGMENTS[segIndex]
+        pulls.clear()
+        select(seg.gp)
+        segLabel.text = "${segIndex + 1}/${SEGMENTS.size}: GP${seg.gp} LOW → ${seg.name} should light (display pin ${seg.displayPin})"
+        send("OFF", "LOW GP${seg.gp}")
+    }
+
+    private fun segmentStop() {
+        segIndex = -1
+        segLabel.text = SEG_HELP
+        pulls.clear()
+        send("OFF")
+    }
+
     private fun step(dir: Int) {
         val i = USABLE.indexOf(selected)
         val next = USABLE[if (i < 0) 0 else (i + dir + USABLE.size) % USABLE.size]
@@ -467,6 +490,14 @@ class MainActivity : Activity() {
         controls.addView(row(button("All pins off") { pulls.clear(); send("OFF") }))
         add(controls)
 
+        val seg = card()
+        seg.addView(text("Display segment test", 16f, R.color.text, bold = true))
+        segLabel = text(SEG_HELP, 13f, R.color.text_dim)
+        seg.addView(segLabel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) })
+        seg.addView(row(button("◀ Prev segment") { segmentStep(-1) }, button("Next segment ▶") { segmentStep(1) }))
+        seg.addView(row(button("Stop (all off)") { segmentStop() }))
+        add(seg)
+
         add(text("BOARD, SEEN FROM ABOVE, USB PLUG AT THE TOP", 11f, R.color.text_dim), 14)
         add(buildBoard(), 4)
 
@@ -567,5 +598,24 @@ class MainActivity : Activity() {
 
         /** Pins the tester can drive, in GP order: everything on the Pico's edge plus the on-board LED. */
         private val USABLE = (0..22).toList() + listOf(25, 26, 27, 28)
+
+        private class Segment(val gp: Int, val displayPin: Int, val name: String)
+
+        /**
+         * The spare Pico's 7-segment display (common anode, pins 3 and 8 to 3V3(OUT), 510 Ω per segment).
+         * Display pins 1, 2, 4, 5, 6, 7, 9, 10 wired in that order to GP11, 12, 13, 16, 17, 18, 19, 20.
+         */
+        private val SEGMENTS = listOf(
+            Segment(11, 1, "DP (dot)"),
+            Segment(12, 2, "lower right"),
+            Segment(13, 4, "bottom"),
+            Segment(16, 5, "lower left"),
+            Segment(17, 6, "middle"),
+            Segment(18, 7, "upper left"),
+            Segment(19, 9, "top"),
+            Segment(20, 10, "upper right"),
+        )
+        private const val SEG_HELP = "Lights one segment at a time on GP11–13 and GP16–20 (LOW = on, the rest off). " +
+            "Assumes display pins 1, 2, 4, 5, 6, 7, 9, 10 go to GP11, 12, 13, 16, 17, 18, 19, 20 in that order."
     }
 }
