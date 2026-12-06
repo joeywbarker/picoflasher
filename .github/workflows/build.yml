@@ -7,7 +7,9 @@ name: Build APK
 on:
   push:
     branches: [main]
+    paths-ignore: ['pintester/**', '.github/workflows/pintester.yml']
   pull_request:
+    paths-ignore: ['pintester/**', '.github/workflows/pintester.yml']
   workflow_dispatch:
 
 permissions:

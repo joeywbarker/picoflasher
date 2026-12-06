@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Raspberry Pi 0x2E8A: a Pico in BOOTSEL mode and a Pico running the tester firmware. -->
+    <usb-device vendor-id="11914" />
+</resources>

@@ -63,3 +63,7 @@ Two modes:
 - `PicoDevices.kt` — device detection, reboot to BOOTSEL, flashing loop
 - `UsbMassStorage.kt` — minimal USB mass storage (SCSI) driver
 - `Uf2File.kt` — UF2 parsing/validation and family IDs
+
+## Pico Pin Tester
+
+A separate app in `pintester/` for driving and reading single GPIO pins of a bare Pico. See `pintester/README.md`.
